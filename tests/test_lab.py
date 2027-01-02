@@ -23,6 +23,27 @@ class Lab(unittest.TestCase):
         self.assertEqual(proc.returncode, code, proc.stderr or proc.stdout[:100])
         return json.loads(proc.stdout)
 
+    def test_scalar_metadata(self):
+        import runpy
+        api = runpy.run_path(str(SCRIPT))
+        for typ in (">", "|"):
+            for end in ("", "+", "-"):
+                body = f"---\nname: demo\ndescription: {typ}{end} # block\n  first: one\n  two\n\n---"
+                text = api["metadata"](body)["description"]
+                self.assertEqual(text, ("first: one two" if typ == ">" else "first: one\ntwo")
+                                 + {"": "\n", "-": "", "+": "\n\n"}[end])
+        for bad in ("&alias", "[list]", "|-", ">2", '"broken', "ok\nname: again"):
+            row = api["metadata"]("---\nname: demo\ndescription: " + bad + "\n---")
+            self.assertFalse(row.get("description"))
+
+    def test_two_distinct_folded_descriptions(self):
+        folder = self.root.parent / "blocks"
+        for key, desc in [("light", "Fit a spectrum"), ("cold", "Freeze a pipeline record")]:
+            d = folder / key
+            d.mkdir(parents=True)
+            (d / "SKILL.md").write_text(f"---\nname: {key}\ndescription: >-\n  {desc}\n---")
+        self.assertEqual(self.call(0, "overlap", folder)["pairs"], [])
+
     def test_matrix(self):
         report = self.call(2, "audit", self.root)
         self.assertEqual(len(report["skills"]), 30)

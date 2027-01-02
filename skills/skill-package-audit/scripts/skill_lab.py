@@ -44,17 +44,72 @@ def files(folder, root, problems):
                 yield f
 
 
+def scalar(value):
+    """A conservative string subset. Ambiguous YAML never becomes a trigger."""
+    if value.startswith('"'):
+        string, size = json.JSONDecoder().raw_decode(value)
+        if value[size:].strip() and not value[size:].startswith(" #"):
+            raise ValueError
+        return string
+    if value.startswith("'"):
+        m = re.fullmatch(r"'((?:''|[^'])*)'(?:\s+#.*)?", value)
+        if not m:
+            raise ValueError
+        return m[1].replace("''", "'")
+    value = re.split(r"\s+#", value, 1)[0].strip()
+    if (not value or value[0] in "&*!{}[]|>@#%," or ": " in value
+            or value.casefold() in {"null", "true", "false", "~"} or value.isnumeric()):
+        raise ValueError
+    return value
+
+
 def metadata(body):
     lines = body.splitlines()
     if not lines or lines[0] != "---" or "---" not in lines[1:]:
         return {}
+    end = lines.index("---", 1)
     info = {}
-    for line in lines[1:lines.index("---", 1)]:
-        key, _, val = line.partition(":")
-        if key in ("name", "description"):
-            if key in info:
+    i = 1
+    while i < end:
+        line = lines[i]
+        i += 1
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, sep, val = line.partition(":")
+        if key not in ("name", "description"):
+            if line.startswith((" ", "\t")) or not sep:
                 return {}
-            info[key] = val.strip().strip("'\"")
+            continue
+        if key in info or not sep or not val.startswith(" "):
+            return {}
+        val = val.strip()
+        match = re.fullmatch(r"([>|])([-+]?)(?:\s+#.*)?", val)
+        if not match:
+            try:
+                info[key] = scalar(val)
+            except ValueError:
+                return {}
+            continue
+        if key != "description":
+            return {}
+        rows, indent = [], None
+        while i < end and (not lines[i].strip() or lines[i].startswith(" ")):
+            row = lines[i]
+            i += 1
+            if not row.strip():
+                rows.append("")
+                continue
+            depth = len(row) - len(row.lstrip(" "))
+            indent = indent or depth
+            if depth != indent or "\t" in row:
+                return {}
+            rows.append(row[indent:])
+        text = "\n".join(rows) + "\n"
+        if not text.strip():
+            return {}
+        if match[1] == ">":
+            text = re.sub(r"(?<=\S)\n+(?=\S)", lambda m: m[0][1:] or " ", text)
+        info[key] = text if match[2] == "+" else text.rstrip("\n") + ("" if match[2] else "\n")
     return info
 
 
@@ -82,7 +137,7 @@ def inspect(root):
         errors.add("missing_entry")
     if name != root.name or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
         errors.add("name_mismatch")
-    if not desc or desc in ("|", ">"):
+    if not desc.strip() or re.fullmatch(r"[|>][-+]?", desc.strip()):
         errors.add("missing_or_multiline_description")
     l1 = "BLOCKED" if errors else "PASS"
     if re.search(r"(?:(?<![A-Za-z])[A-Za-z]:[/\\]|/(?:home|Users|opt)/|~[/\\])", body):
@@ -144,7 +199,7 @@ def catalog(root):
 def overlap(items):
     pairs = []
     for a, b in combinations(items, 2):
-        left, right = [re.sub(r"\s+", " ", r["description"].casefold()) for r in (a, b)]
+        left, right = [re.sub(r"\s+", " ", (r["description"] if "missing_or_multiline_description" not in r["issues"] else "").casefold()) for r in (a, b)]
         same = a["name"] and a["name"] == b["name"]
         score = SequenceMatcher(None, left, right).ratio() if left and right else 0
         if same or score >= .85:

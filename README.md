@@ -18,3 +18,5 @@ python -m unittest discover -s tests -v
 The generator creates 30 synthetic packages in a new directory. The first four library commands deliberately return 2 for malformed packages. Probe 00 passes its copied test. Probe 08 fails it. Without explicit execution, verification returns 3 for a structurally clean package. Default output is Markdown. JSON includes per-file SHA-256 values.
 
 Use dedicated skill folders only. The inventory covers SKILL.md, LICENSE, requirements.txt and visible files in scripts, references, assets and agents. A test copy is **not a security sandbox**. Never run a self-test from an untrusted package. [Verification limits](skills/skill-package-audit/references/levels.md).
+
+Folded and literal description blocks support strip, clip and keep endings. The parser accepts a conservative subset. Unsupported descriptions receive no similarity credit.
